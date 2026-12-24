@@ -13,32 +13,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Install dependencies
+      - name: Sync index.html to Android assets
         run: |
-          npm install
-          if [ ! -d "android" ]; then
-            npx cap add android
+          if [ -f "index.html" ] && [ -d "android/app/src/main/assets" ]; then
+            cp index.html android/app/src/main/assets/public/index.html 2>/dev/null || cp index.html android/app/src/main/assets/index.html
           fi
-
-      - name: Sync Capacitor Android
-        run: npx cap sync android
 
       - name: Generate Android icons from icon.png
         run: |
           python3 - <<'EOF'
           from PIL import Image
           import os
+
+          if not os.path.exists("icon.png"):
+              raise SystemExit("icon.png not found")
 
           src = Image.open("icon.png").convert("RGBA")
           res_dir = "android/app/src/main/res"
