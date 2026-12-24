@@ -27,15 +27,24 @@ jobs:
 
       - name: Generate Android icons from icon.png
         run: |
+          python3 -m pip install --upgrade pip
+          pip install pillow
           python3 - <<'EOF'
           from PIL import Image
-          import os
+          import os, shutil
 
           if not os.path.exists("icon.png"):
               raise SystemExit("icon.png not found")
 
-          src = Image.open("icon.png").convert("RGBA")
           res_dir = "android/app/src/main/res"
+          if not os.path.isdir(res_dir):
+              raise SystemExit(f"{res_dir} not found")
+
+          anydpi = os.path.join(res_dir, "mipmap-anydpi-v26")
+          if os.path.isdir(anydpi):
+              shutil.rmtree(anydpi)
+
+          src = Image.open("icon.png").convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
