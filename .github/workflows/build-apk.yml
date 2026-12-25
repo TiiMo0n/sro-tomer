@@ -21,24 +21,27 @@ jobs:
 
       - name: Prepare Android SDK & Licenses
         run: |
-          set -e
           SDK_ROOT="/usr/local/lib/android/sdk"
-          if [ ! -d "$SDK_ROOT" ]; then
-            SDK_ROOT="$HOME/android-sdk"
-            mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmd.zip
-            unzip -qo /tmp/cmd.zip -d /tmp/cmd
-            mv /tmp/cmd/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
-          fi
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-
+          [ -d "$SDK_ROOT" ] || SDK_ROOT="$HOME/android-sdk"
           mkdir -p "$SDK_ROOT/licenses"
           printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "$SDK_ROOT/licenses/android-sdk-license"
           printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
 
-          yes | sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          SDKM=$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1)
+          if [ -z "$SDKM" ]; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmd.zip
+            unzip -qo /tmp/cmd.zip -d /tmp/cmd
+            mv /tmp/cmd/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          chmod +x "$SDKM"
+          "$SDKM" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" < <(yes || true) || true
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools:$(dirname "$SDKM")" >> "$GITHUB_PATH"
 
       - name: Create WebView Android project
         run: |
