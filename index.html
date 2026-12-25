@@ -17,6 +17,7 @@
       --kill: #16a34a;
       --set: #2563eb;
       --reset: #334155;
+      --del: #991b1b;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
@@ -43,6 +44,27 @@
     }
     .top-actions { display: flex; align-items: center; gap: 6px; }
     .add-btn { background: var(--accent); color: #071018; }
+    .add-box {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+    }
+    .add-box.show { display: flex; }
+    .add-in {
+      flex: 1;
+      height: 32px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #0d1118;
+      color: var(--text);
+      padding: 0 10px;
+      font-size: 13px;
+      outline: none;
+    }
     .clocks {
       display: flex;
       align-items: center;
@@ -99,6 +121,7 @@
     .set { background: var(--set); }
     .kill { background: var(--kill); }
     .reset { background: var(--reset); }
+    .del { background: var(--del); }
     .copy-bar {
       position: fixed;
       left: 8px;
@@ -138,9 +161,15 @@
       <div>EG: <span id="egClock">--:-- --</span></div>
     </div>
     <div class="top-actions">
-      <button class="add-btn" onclick="addBoss()">+ Boss</button>
+      <button class="add-btn" onclick="toggleAddBox()">+ Boss</button>
       <button class="reset" onclick="resetAll()">Reset</button>
     </div>
+  </div>
+
+  <div class="add-box" id="addBox">
+    <input class="add-in" id="newBossInput" type="text" maxlength="20" placeholder="New boss name..." onkeydown="if(event.key==='Enter') confirmAddBoss()" />
+    <button class="set" onclick="confirmAddBoss()">Add</button>
+    <button class="reset" onclick="toggleAddBox(false)">Cancel</button>
   </div>
 
   <div class="list" id="bossList"></div>
@@ -166,6 +195,7 @@
 
     let extraBosses = loadExtraBosses();
     function getBosses() { return [...BASE_BOSSES, ...extraBosses]; }
+    function isExtraBoss(boss) { return extraBosses.includes(boss); }
 
     function saveExtraBosses() {
       localStorage.setItem(EXTRA_KEY, JSON.stringify(extraBosses));
@@ -187,17 +217,45 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(spawns));
     }
 
-    function addBoss() {
-      const name = prompt("New boss name:");
-      if (!name) return;
-      const clean = name.trim();
-      if (!clean || getBosses().includes(clean)) return;
+    function toggleAddBox(forceState) {
+      const box = document.getElementById("addBox");
+      const input = document.getElementById("newBossInput");
+      const next = typeof forceState === "boolean" ? forceState : !box.classList.contains("show");
+      box.classList.toggle("show", next);
+      if (next) {
+        input.value = "";
+        input.focus();
+      }
+    }
+
+    function confirmAddBoss() {
+      const input = document.getElementById("newBossInput");
+      const clean = (input.value || "").trim();
+      if (!clean) {
+        showToast("Enter boss name!");
+        return;
+      }
+      if (getBosses().some(b => b.toLowerCase() === clean.toLowerCase())) {
+        showToast("Already exists!");
+        return;
+      }
       extraBosses.push(clean);
       saveExtraBosses();
       spawns[clean] = null;
       saveState();
+      toggleAddBox(false);
       renderList();
       showToast("Added!");
+    }
+
+    function deleteExtraBoss(boss) {
+      if (!isExtraBoss(boss)) return;
+      extraBosses = extraBosses.filter(b => b !== boss);
+      saveExtraBosses();
+      delete spawns[boss];
+      saveState();
+      renderList();
+      showToast("Deleted!");
     }
 
     // Egypt current time in minutes
@@ -248,6 +306,9 @@
         const gameStr = hasTimer ? fmt24(spawn) : "--:--";
         const egStr = hasTimer ? toEg12(spawn) : "--:-- --";
         const statusText = hasTimer ? `<span class="ok">Spawn set</span>` : `<span class="warn">No timer</span>`;
+        const delBtn = isExtraBoss(boss)
+          ? `<button class="del" onclick="deleteExtraBoss('${boss.replace(/'/g, "\\'")}')">Del</button>`
+          : "";
 
         return `
           <div class="row">
@@ -262,6 +323,7 @@
               <input class="num-in" id="m_${boss}" type="number" min="0" max="59" placeholder="MM" inputmode="numeric" />
               <button class="set" onclick="setManual('${boss}')">Set</button>
               <button class="kill" onclick="markKill('${boss}')">Kill</button>
+              ${delBtn}
             </div>
           </div>
         `;
