@@ -75,7 +75,7 @@
     .list { display: flex; flex-direction: column; gap: 6px; }
     .row {
       display: grid;
-      grid-template-columns: 68px 1fr auto;
+      grid-template-columns: 78px 1fr auto;
       align-items: center;
       gap: 8px;
       background: var(--card);
@@ -83,7 +83,33 @@
       border-radius: 9px;
       padding: 8px;
     }
-    .name { font-weight: 700; font-size: 14px; }
+    .name-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .del-box {
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border-radius: 5px;
+      background: var(--del);
+      color: #fecaca;
+      font-size: 12px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .name {
+      font-weight: 700;
+      font-size: 14px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .times { font-size: 12.5px; line-height: 1.35; }
     .sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
     .warn { color: var(--warn); }
@@ -121,7 +147,6 @@
     .set { background: var(--set); }
     .kill { background: var(--kill); }
     .reset { background: var(--reset); }
-    .del { background: var(--del); }
     .copy-bar {
       position: fixed;
       left: 8px;
@@ -306,13 +331,16 @@
         const gameStr = hasTimer ? fmt24(spawn) : "--:--";
         const egStr = hasTimer ? toEg12(spawn) : "--:-- --";
         const statusText = hasTimer ? `<span class="ok">Spawn set</span>` : `<span class="warn">No timer</span>`;
-        const delBtn = isExtraBoss(boss)
-          ? `<button class="del" onclick="deleteExtraBoss('${boss.replace(/'/g, "\\'")}')">Del</button>`
+        const delBox = isExtraBoss(boss)
+          ? `<button class="del-box" title="Delete ${boss}" onclick="deleteExtraBoss('${boss.replace(/'/g, "\\'")}')">×</button>`
           : "";
 
         return `
           <div class="row">
-            <div class="name">${boss}</div>
+            <div class="name-wrap">
+              ${delBox}
+              <div class="name">${boss}</div>
+            </div>
             <div class="times">
               <div>${gameStr} | ${egStr}</div>
               <div class="sub">${statusText}</div>
@@ -323,7 +351,6 @@
               <input class="num-in" id="m_${boss}" type="number" min="0" max="59" placeholder="MM" inputmode="numeric" />
               <button class="set" onclick="setManual('${boss}')">Set</button>
               <button class="kill" onclick="markKill('${boss}')">Kill</button>
-              ${delBtn}
             </div>
           </div>
         `;
