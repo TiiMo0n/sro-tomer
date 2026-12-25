@@ -41,6 +41,8 @@
       font-size: 13px;
       gap: 8px;
     }
+    .top-actions { display: flex; align-items: center; gap: 6px; }
+    .add-btn { background: var(--accent); color: #071018; }
     .clocks {
       display: flex;
       align-items: center;
@@ -135,7 +137,10 @@
       <div>Game: <span id="gameClock">--:--</span></div>
       <div>EG: <span id="egClock">--:-- --</span></div>
     </div>
-    <button class="reset" onclick="resetAll()">Reset</button>
+    <div class="top-actions">
+      <button class="add-btn" onclick="addBoss()">+ Boss</button>
+      <button class="reset" onclick="resetAll()">Reset</button>
+    </div>
   </div>
 
   <div class="list" id="bossList"></div>
@@ -143,23 +148,56 @@
   <div class="toast" id="toast">Copied!</div>
 
   <script>
-    const BOSSES = ["Medusa", "Tiger", "Soniy", "General", "Tuma", "King", "Ulucci"];
+    const BASE_BOSSES = ["Medusa", "Tiger", "Soniy", "General", "Tuma", "King", "Ulucci"];
+    const EXTRA_KEY = "sro_boss_extra_v1";
     const STORAGE_KEY = "sro_boss_spawn_v1";
+
+    function loadExtraBosses() {
+      try {
+        const list = JSON.parse(localStorage.getItem(EXTRA_KEY) || "[]");
+        if (!Array.isArray(list)) return [];
+        return list
+          .map(x => String(x || "").trim())
+          .filter(x => x && !BASE_BOSSES.includes(x));
+      } catch {
+        return [];
+      }
+    }
+
+    let extraBosses = loadExtraBosses();
+    function getBosses() { return [...BASE_BOSSES, ...extraBosses]; }
+
+    function saveExtraBosses() {
+      localStorage.setItem(EXTRA_KEY, JSON.stringify(extraBosses));
+    }
 
     function pad(n) { return String(n).padStart(2, "0"); }
 
     function loadState() {
       try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-        return Object.fromEntries(BOSSES.map(b => [b, Number.isFinite(raw[b]) ? raw[b] : null]));
+        return Object.fromEntries(getBosses().map(b => [b, Number.isFinite(raw[b]) ? raw[b] : null]));
       } catch {
-        return Object.fromEntries(BOSSES.map(b => [b, null]));
+        return Object.fromEntries(getBosses().map(b => [b, null]));
       }
     }
 
     let spawns = loadState();
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(spawns));
+    }
+
+    function addBoss() {
+      const name = prompt("New boss name:");
+      if (!name) return;
+      const clean = name.trim();
+      if (!clean || getBosses().includes(clean)) return;
+      extraBosses.push(clean);
+      saveExtraBosses();
+      spawns[clean] = null;
+      saveState();
+      renderList();
+      showToast("Added!");
     }
 
     // Egypt current time in minutes
@@ -204,7 +242,7 @@
 
     function renderList() {
       const list = document.getElementById("bossList");
-      list.innerHTML = BOSSES.map(boss => {
+      list.innerHTML = getBosses().map(boss => {
         const spawn = spawns[boss];
         const hasTimer = spawn !== null;
         const gameStr = hasTimer ? fmt24(spawn) : "--:--";
@@ -250,7 +288,7 @@
     }
 
     function resetAll() {
-      spawns = Object.fromEntries(BOSSES.map(b => [b, null]));
+      spawns = Object.fromEntries(getBosses().map(b => [b, null]));
       saveState();
       renderList();
     }
@@ -264,7 +302,7 @@
 
     async function copyList() {
       const gameNow = nowGameMin();
-      const lines = BOSSES
+      const lines = getBosses()
         .filter(boss => spawns[boss] !== null)
         .sort((a, b) => minutesUntilSpawn(spawns[a], gameNow) - minutesUntilSpawn(spawns[b], gameNow))
         .map(boss => `${boss} -> ${fmt24(spawns[boss])} | ${toEg12(spawns[boss])}`);
