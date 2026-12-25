@@ -19,43 +19,129 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Inspect repository structure
+      - name: Setup Android SDK & Gradle
+        uses: android-actions/setup-android@v3
+
+      - name: Scaffold Android WebView project
         run: |
-          ls -la
-          find . -maxdepth 5 -name "res" -type d 2>/dev/null || true
+          rm -rf android_build
+          mkdir -p android_build/app/src/main/java/com/sro/bosstimer
+          mkdir -p android_build/app/src/main/res/values
+          mkdir -p android_build/app/src/main/assets
+
+          if [ -f "index.html" ]; then
+            cp index.html android_build/app/src/main/assets/index.html
+          else
+            echo "<h1>SRO Boss Timer</h1>" > android_build/app/src/main/assets/index.html
+          fi
+
+          cat <<'EOF' > android_build/settings.gradle
+          rootProject.name = "SROBossTimer"
+          include ':app'
+          EOF
+
+          cat <<'EOF' > android_build/build.gradle
+          buildscript {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath 'com.android.tools.build:gradle:8.2.2'
+              }
+          }
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
+
+          cat <<'EOF' > android_build/app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.sro.bosstimer'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.sro.bosstimer"
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+                  debug {
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+          cat <<'EOF' > android_build/app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="SRO Boss Timer"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat <<'EOF' > android_build/app/src/main/java/com/sro/bosstimer/MainActivity.java
+          package com.sro.bosstimer;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = new WebView(this);
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.loadUrl("file:///android_asset/index.html");
+                  setContentView(webView);
+              }
+          }
+          EOF
 
       - name: Generate Android icons from icon.png
         run: |
           python3 -m pip install --upgrade pip pillow
           python3 - <<'EOF'
           from PIL import Image
-          import glob, os, shutil
+          import glob, os
 
           candidates = ["icon.png"] + sorted(glob.glob("*.png"))
           src_path = next((p for p in candidates if os.path.isfile(p)), None)
           if not src_path:
-              print("No PNG icon found, skipping.")
-              raise SystemExit(0)
+              raise SystemExit("icon.png not found")
 
-          res_candidates = [
-              "android/app/src/main/res",
-              "app/src/main/res",
-          ]
-          for root, dirs, _ in os.walk("."):
-              if "build" in root or ".git" in root:
-                  continue
-              if os.path.basename(root) == "res" and "main" in root:
-                  res_candidates.append(root)
-
-          res_dir = next((p for p in res_candidates if os.path.isdir(p)), None)
-          if not res_dir:
-              print("No Android res directory found in repo; skipping icon generation.")
-              raise SystemExit(0)
-
-          anydpi = os.path.join(res_dir, "mipmap-anydpi-v26")
-          if os.path.isdir(anydpi):
-              shutil.rmtree(anydpi)
-
+          res_dir = "android_build/app/src/main/res"
           src = Image.open(src_path).convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
@@ -68,25 +154,17 @@ jobs:
               out_dir = os.path.join(res_dir, folder)
               os.makedirs(out_dir, exist_ok=True)
               resized = src.resize((px, px), Image.Resampling.LANCZOS)
-              for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+              for name in ("ic_launcher.png", "ic_launcher_round.png"):
                   resized.save(os.path.join(out_dir, name), format="PNG")
-          print(f"Icons generated successfully in {res_dir} from {src_path}.")
+          print(f"Icons generated from {src_path}")
           EOF
 
       - name: Build Debug APK
         run: |
-          if [ -f "android/gradlew" ]; then
-            cd android
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            echo "android/gradlew not found. Add android project files to repo first."
-            exit 1
-          fi
+          gradle -p android_build assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: sro-boss-timer-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android_build/app/build/outputs/apk/debug/app-debug.apk
