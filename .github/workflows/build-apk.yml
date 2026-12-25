@@ -19,32 +19,44 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Sync index.html to Android assets
+      - name: Inspect repository structure
         run: |
-          if [ -f "index.html" ] && [ -d "android/app/src/main/assets" ]; then
-            cp index.html android/app/src/main/assets/public/index.html 2>/dev/null || cp index.html android/app/src/main/assets/index.html
-          fi
+          ls -la
+          find . -maxdepth 5 -name "res" -type d 2>/dev/null || true
 
       - name: Generate Android icons from icon.png
         run: |
-          python3 -m pip install --upgrade pip
-          pip install pillow
+          python3 -m pip install --upgrade pip pillow
           python3 - <<'EOF'
           from PIL import Image
-          import os, shutil
+          import glob, os, shutil
 
-          if not os.path.exists("icon.png"):
-              raise SystemExit("icon.png not found")
+          candidates = ["icon.png"] + sorted(glob.glob("*.png"))
+          src_path = next((p for p in candidates if os.path.isfile(p)), None)
+          if not src_path:
+              print("No PNG icon found, skipping.")
+              raise SystemExit(0)
 
-          res_dir = "android/app/src/main/res"
-          if not os.path.isdir(res_dir):
-              raise SystemExit(f"{res_dir} not found")
+          res_candidates = [
+              "android/app/src/main/res",
+              "app/src/main/res",
+          ]
+          for root, dirs, _ in os.walk("."):
+              if "build" in root or ".git" in root:
+                  continue
+              if os.path.basename(root) == "res" and "main" in root:
+                  res_candidates.append(root)
+
+          res_dir = next((p for p in res_candidates if os.path.isdir(p)), None)
+          if not res_dir:
+              print("No Android res directory found in repo; skipping icon generation.")
+              raise SystemExit(0)
 
           anydpi = os.path.join(res_dir, "mipmap-anydpi-v26")
           if os.path.isdir(anydpi):
               shutil.rmtree(anydpi)
 
-          src = Image.open("icon.png").convert("RGBA")
+          src = Image.open(src_path).convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
@@ -58,17 +70,23 @@ jobs:
               resized = src.resize((px, px), Image.Resampling.LANCZOS)
               for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
                   resized.save(os.path.join(out_dir, name), format="PNG")
-          print("Icons generated successfully.")
+          print(f"Icons generated successfully in {res_dir} from {src_path}.")
           EOF
 
       - name: Build Debug APK
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ -f "android/gradlew" ]; then
+            cd android
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            echo "android/gradlew not found. Add android project files to repo first."
+            exit 1
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: sro-boss-timer-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
