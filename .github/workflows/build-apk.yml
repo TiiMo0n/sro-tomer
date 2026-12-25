@@ -19,10 +19,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Build WebView APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           set -e
           rm -rf android_build && mkdir -p android_build/app/src/main/java/com/sro/bosstimer android_build/app/src/main/res/mipmap-mdpi android_build/app/src/main/assets
@@ -39,6 +39,11 @@ jobs:
             dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
           }
           allprojects { repositories { google(); mavenCentral() } }
+          EOF
+
+          cat <<'EOF' > android_build/gradle.properties
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
           EOF
 
           cat <<'EOF' > android_build/app/build.gradle
@@ -100,6 +105,12 @@ jobs:
               os.makedirs(p, exist_ok=True)
               src.resize((px, px), Image.Resampling.LANCZOS).save(f"{p}/ic_launcher.png")
             EOF
+          fi
+
+          if ! command -v gradle >/dev/null 2>&1; then
+            curl -fsSL https://services.gradle.org/distributions/gradle-8.4-bin.zip -o /tmp/gradle.zip
+            unzip -qo /tmp/gradle.zip -d /tmp/gradle
+            export PATH="/tmp/gradle/gradle-8.4/bin:$PATH"
           fi
 
           gradle -p android_build assembleDebug --no-daemon
