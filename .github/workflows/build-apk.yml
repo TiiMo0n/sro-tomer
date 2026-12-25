@@ -19,37 +19,156 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Sync index.html to Android assets
+      - name: Prepare Android SDK & Licenses
         run: |
-          if [ -f "index.html" ]; then
-            if [ -d "android/app/src/main/assets/public" ]; then
-              cp index.html android/app/src/main/assets/public/index.html
-            elif [ -d "android/app/src/main/assets" ]; then
-              cp index.html android/app/src/main/assets/index.html
-            fi
+          set -e
+          SDK_ROOT="/usr/local/lib/android/sdk"
+          if [ ! -d "$SDK_ROOT" ]; then
+            SDK_ROOT="$HOME/android-sdk"
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmd.zip
+            unzip -qo /tmp/cmd.zip -d /tmp/cmd
+            mv /tmp/cmd/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
           fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+          mkdir -p "$SDK_ROOT/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+
+          yes | sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+
+      - name: Create WebView Android project
+        run: |
+          set -e
+          rm -rf android_build
+          mkdir -p android_build/app/src/main/java/com/sro/bosstimer
+          mkdir -p android_build/app/src/main/res/values
+          mkdir -p android_build/app/src/main/assets
+
+          if [ -f "index.html" ]; then
+            cp index.html android_build/app/src/main/assets/index.html
+          else
+            echo "<h1>SRO Boss Timer</h1>" > android_build/app/src/main/assets/index.html
+          fi
+
+          cat <<'EOF' > android_build/settings.gradle
+          rootProject.name = "SROBossTimer"
+          include ':app'
+          EOF
+
+          cat <<'EOF' > android_build/build.gradle
+          buildscript {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath 'com.android.tools.build:gradle:8.2.2'
+              }
+          }
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
+
+          cat <<'EOF' > android_build/gradle.properties
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          EOF
+
+          cat <<'EOF' > android_build/app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.sro.bosstimer'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.sro.bosstimer"
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+                  debug {
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+          cat <<'EOF' > android_build/app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:label="SRO Boss Timer"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat <<'EOF' > android_build/app/src/main/java/com/sro/bosstimer/MainActivity.java
+          package com.sro.bosstimer;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = new WebView(this);
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.loadUrl("file:///android_asset/index.html");
+                  setContentView(webView);
+              }
+          }
+          EOF
 
       - name: Generate Android icons from icon.png
         run: |
-          python3 -m pip install --upgrade pip pillow
+          set -e
+          python3 -m pip install --upgrade pip pillow >/dev/null
           python3 - <<'EOF'
           from PIL import Image
-          import os, shutil
+          import glob, os
 
-          if not os.path.isfile("icon.png"):
-              print("icon.png not found, skipping icon generation.")
-              raise SystemExit(0)
+          candidates = ["icon.png"] + sorted(glob.glob("*.png"))
+          src_path = next((p for p in candidates if os.path.isfile(p)), None)
+          if not src_path:
+              raise SystemExit("icon.png not found")
 
-          res_dir = "android/app/src/main/res"
-          if not os.path.isdir(res_dir):
-              print(f"{res_dir} not found, skipping icon generation.")
-              raise SystemExit(0)
-
-          anydpi = os.path.join(res_dir, "mipmap-anydpi-v26")
-          if os.path.isdir(anydpi):
-              shutil.rmtree(anydpi)
-
-          src = Image.open("icon.png").convert("RGBA")
+          res_dir = "android_build/app/src/main/res"
+          src = Image.open(src_path).convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
@@ -61,19 +180,23 @@ jobs:
               out_dir = os.path.join(res_dir, folder)
               os.makedirs(out_dir, exist_ok=True)
               resized = src.resize((px, px), Image.Resampling.LANCZOS)
-              for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+              for name in ("ic_launcher.png", "ic_launcher_round.png"):
                   resized.save(os.path.join(out_dir, name), format="PNG")
-          print("Icons generated successfully from icon.png.")
+          print(f"Icons generated from {src_path}")
           EOF
 
       - name: Build Debug APK
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          set -e
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.4-bin.zip -o /tmp/gradle.zip
+          unzip -qo /tmp/gradle.zip -d /tmp/gradle
+          export PATH="/tmp/gradle/gradle-8.4/bin:$PATH"
+          cd android_build
+          gradle assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: sro-boss-timer-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android_build/app/build/outputs/apk/debug/app-debug.apk
